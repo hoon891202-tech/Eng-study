@@ -15,7 +15,7 @@ function defaultState() {
   for (const [k, v] of Object.entries(ACTIVITIES)) schedule[k] = [...v.days];
   return {
     childName: '', childNameEn: '', stars: 0, dayIndex: 0, lastLessonIdx: null, curVer: CURRICULUM_VERSION,
-    history: {}, stickers: [], customWords: [], favVideos: [], wordStats: {}, booksRead: {}, settingsAt: 0, listsAt: 0, sync: null,
+    history: {}, stickers: [], customWords: [], favVideos: [], wordStats: {}, booksRead: {}, settingsAt: 0, listsAt: 0, sync: null, wl: {}, games: {}, lastNewWords: null,
     settings: { timeLimit: 20, rate: 0.9, voiceURI: '', showKorean: true, oneLessonPerDay: true, useMic: true, autoNext: false, ytPremium: false, jennyVoice: 'heart', schedule },
   };
 }
@@ -434,7 +434,7 @@ function learnedWords() {
 const bookById = (id) => STORIES.find(b => b.id === id) || STORIES[0];
 let _dict = null;
 function koOf(w) {
-  if (!_dict) { _dict = {}; ALPHABET.forEach(a => a.words.forEach(x => { _dict[x[0]] = x[2]; })); Object.values(THEMES).forEach(t => t.words.forEach(x => { _dict[x[0]] = x[2]; })); }
+  if (!_dict) { _dict = {}; ALPHABET.forEach(a => a.words.forEach(x => { _dict[x[0]] = x[2]; })); [...Object.values(THEMES), ...Object.values(WORD_UNITS)].forEach(t => t.words.forEach(x => { _dict[x[0]] = x[2]; })); }
   return _dict[w] || _dict[w.replace(/s$/, '')] || '';
 }
 // 이야기 속 그림에서 핵심 단어 뽑기 (제니 제외, 그림 중복 제거)
@@ -450,6 +450,7 @@ function allWords() {
   const m = new Map();
   ALPHABET.forEach(a => a.words.forEach(x => m.set(x[0], W(x))));
   Object.values(THEMES).forEach(t => t.words.forEach(x => m.set(x[0], W(x))));
+  Object.values(WORD_UNITS).forEach(t => t.words.forEach(x => m.set(x[0], W(x))));
   return [...m.values()];
 }
 // 맞춤 학습: 자주 틀리거나 덜 본 단어, 우리 단어를 더 자주 출제
@@ -460,7 +461,39 @@ function pickWeighted(pool, n) {
     return { x, k: Math.pow(Math.random(), 1 / wgt) };
   }).sort((a, b) => b.k - a.k).slice(0, n).map(a => a.x);
 }
-function stat(w, ok) { const st = S.wordStats[w] || (S.wordStats[w] = { s: 0, c: 0 }); st.s++; if (ok) st.c++; save(); }
+function stat(w, ok, seenOnly) { const st = S.wordStats[w] || (S.wordStats[w] = { s: 0, c: 0 }); st.s++; if (ok) st.c++; if (!seenOnly) wlResult(w, ok); save(); }
+
+/* ---------------- 단어 나라 길: 체계적인 단어 공부 (간격 반복) ----------------
+   S.wl[단어] = { b: 상자 1~5, due: 다시 만날 날(dayNum) }. 처음 본 단어는 상자 1 → 다음 날 복습.
+   복습 날 게임에서 한 번에 맞히면 다음 상자(1·2·4·7·14일 뒤), 틀리면 상자 1로 (벌점 없이 다시 자주 만나요) */
+const dayNum = (d = new Date()) => Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(2024, 0, 1)) / 864e5);
+const unitOf = (k) => THEMES[k] || WORD_UNITS[k];
+function pathWords() { return WORD_PATH.flatMap(k => unitOf(k).words.map(x => ({ ...W(x), unit: k }))); }
+function wlSeen(x) {
+  if (!x || !x.w || !x.e || x.custom || x.w.includes(' ') && x.w.split(' ').length > 2) return;
+  if (!S.wl) S.wl = {};
+  if (!S.wl[x.w]) { S.wl[x.w] = { b: 1, due: dayNum() + 1, e: x.e, ko: x.ko || '' }; }
+}
+function wlResult(w, ok) {
+  const r = S.wl && S.wl[w]; if (!r) return;
+  const t = dayNum();
+  if (!ok) { r.b = 1; r.due = t + 1; return; }
+  if (r.due > t) return; // 아직 복습 날이 아니면 그대로 (하루에 여러 번 맞혀도 한 칸만)
+  r.b = Math.min(5, r.b + 1); r.due = t + WORD_BOX_DAYS[r.b];
+}
+const wlWords = () => Object.entries(S.wl || {}).map(([w, r]) => ({ w, e: r.e, ko: r.ko }));
+function wlNew(n) { return n > 0 ? pathWords().filter(x => !(S.wl || {})[x.w]).slice(0, n) : []; }
+function wlDue(n, except = []) {
+  const t = dayNum();
+  return Object.entries(S.wl || {}).filter(([w, r]) => r.due <= t && !except.some(e => e.w === w))
+    .sort((a, b) => a[1].due - b[1].due || a[1].b - b[1].b).slice(0, n).map(([w, r]) => ({ w, e: r.e, ko: r.ko }));
+}
+function wlStats() {
+  const all = pathWords(), wl = S.wl || {};
+  const units = WORD_PATH.map(k => { const ws = unitOf(k).words; return { k, u: unitOf(k), seen: ws.filter(x => wl[x[0]]).length, known: ws.filter(x => (wl[x[0]] || {}).b >= 3).length, n: ws.length }; });
+  return { total: all.length, seen: all.filter(x => wl[x.w]).length, known: all.filter(x => (wl[x.w] || {}).b >= 3).length, due: wlDue(99).length, units,
+    cur: units.findIndex(u => u.seen < u.n) };
+}
 function highlight(word, L) {
   if (!L) return esc(word);
   const i = word.toLowerCase().indexOf(L.toLowerCase());
@@ -599,50 +632,80 @@ function runSteps(steps, onDone) {
   go();
 }
 
+// 오늘의 수업: ① 오늘의 핵심(이야기·주제·글자) → ② 오늘의 단어(단어 나라 길 새 단어) → ③ 게임 놀이 → ④ 영상 → 보상
 function startLesson(replay) {
   const idx = replay && S.lastLessonIdx != null ? S.lastLessonIdx : S.dayIndex;
   const l = lessonAt(idx);
   let words = lessonWords(l);
-  if (l.type === 'mix') words = pickWeighted(learnedWords(), 6);
-  const pool = () => learnedWords().filter(x => !words.some(w => w.e === x.e));
+  if (l.type === 'mix') words = pickWeighted(learnedWords().concat(wlWords()), 6);
+  const pool = () => learnedWords().concat(wlWords()).filter(x => !words.some(w => w.e === x.e));
   const steps = [ctx => stepIntro(l, ctx)];
+  // 오늘의 새 단어: 주제 수업은 주제 단어가 곧 새 단어, 나머지는 단어 나라 길에서 3개 (다시 볼 땐 같은 단어)
+  const nNew = l.type === 'theme' ? 0 : l.type === 'letter' || l.type === 'review' ? 2 : WORDS_PER_DAY;
+  const fresh = replay && S.lastNewWords ? S.lastNewWords.map(w => pathWords().find(x => x.w === w)).filter(Boolean) : wlNew(nNew);
+  if (!replay) S.lastNewWords = fresh.map(x => x.w);
+  const due = wlDue(3, [...words, ...fresh]);
+  const listenOnly = l.stage <= 1;
 
   if (l.type === 'letter') {
     steps.push(ctx => stepWords(words, ctx, { letter: l.key }));
     steps.push(ctx => stepTrace(l.key, ctx));
-    steps.push(ctx => findGame({ targets: words, pool: pool(), rounds: 3, ctx }));
   } else if (l.type === 'review') {
     const firsts = l.letters.map(L => W(ALPHABET.find(x => x.L === L).words[0]));
     steps.push(ctx => stepWords(firsts, ctx, { review: true }));
     steps.push(ctx => balloonGame(l.letters, ctx));
-    steps.push(ctx => memoryGame(pickWeighted(words, 3), ctx));
   } else if (l.type === 'sentence') {
     steps.push(ctx => stepWords(words, ctx, { sentence: true }));
     steps.push(ctx => talkGame(l.key, ctx));
   } else if (l.type === 'story') {
-    // 듣기 나라: 이야기를 통째로 듣고 → 단어 → 알아듣기 게임 → 핵심 한마디 (말하기는 권유만)
+    // 듣기 나라: 이야기를 통째로 듣고 → 이야기 속 단어 → 핵심 한마디 (말하기는 권유만)
     const book = bookById(l.key);
     steps.push(ctx => readBook(book, { auto: S.settings.autoNext, ctx, onEnd: ctx.next }));
     steps.push(ctx => stepWords(words, ctx, { listen: true }));
-    steps.push(ctx => findGame({ targets: words, pool: pool(), rounds: Math.min(4, words.length), ctx }));
     steps.push(ctx => sayItStep({ w: book.say[0], ko: book.say[1], e: book.cover }, ctx));
   } else if (l.type === 'relisten') {
     l.stories.forEach(k => steps.push(ctx => readBook(bookById(k), { auto: S.settings.autoNext, ctx, onEnd: ctx.next })));
-    steps.push(ctx => findGame({ targets: pickWeighted(words, 5), pool: pool(), rounds: 4, ctx }));
   } else {
-    steps.push(ctx => stepWords(words, ctx, { listen: l.stage <= 1 }));
-    steps.push(ctx => findGame({ targets: words, pool: pool(), rounds: 4, ctx }));
-    steps.push(ctx => memoryGame(pickWeighted(words, 3), ctx));
+    steps.push(ctx => stepWords(words, ctx, { listen: listenOnly }));
   }
+  if (fresh.length) steps.push(ctx => stepWords(fresh, ctx, { listen: listenOnly, fresh: true }));
+  // 게임 놀이: 날마다 바뀌어요 (그림 찾기 → 짝 맞추기 → 풍선) — 오늘 단어 + 복습할 단어로
+  const gameWordsToday = uniqPics([...fresh, ...(l.type === 'sentence' || l.type === 'review' ? [] : words), ...due], 8);
+  if (gameWordsToday.length >= 2 && l.type !== 'review') {
+    const kind = ['find', 'memory', 'balloon'][idx % 3];
+    steps.push(ctx => kind === 'memory' ? memoryGame(gameWordsToday, ctx)
+      : kind === 'balloon' ? balloonGame(gameWordsToday, ctx)
+      : findGame({ targets: gameWordsToday, pool: pool(), rounds: Math.min(5, Math.max(3, gameWordsToday.length)), ctx }));
+  } else if (l.type === 'review') steps.push(ctx => memoryGame(pickWeighted(words, 3), ctx));
+  steps.push(ctx => stepVideo(l, ctx));
   runSteps(steps, () => {
-    let fresh = false;
+    let first = false;
     if (!replay && !(today().lesson && S.settings.oneLessonPerDay && S.lastLessonIdx === idx)) {
-      fresh = true;
+      first = true;
       S.lastLessonIdx = idx; S.dayIndex = idx + 1;
     }
-    today().lesson = true; markAct('lesson');
-    rewardScreen({ lesson: l, sticker: fresh, stars: fresh ? 5 : 2 });
+    today().lesson = true; markAct('lesson'); if (fresh.length || due.length) markAct('mywords');
+    rewardScreen({ lesson: l, sticker: first, stars: first ? 5 : 2 });
   });
+}
+// 수업 마지막: 오늘 배운 것과 어울리는 영상 한 편 (앱 안에서 보고 끝나면 보상으로)
+function lessonVideo(l) {
+  const ids = lessonVideos(l).filter(id => VIDEO_LIB[id]);
+  if (ids.length) return vid(ids[0]);
+  const songs = Object.keys(VIDEO_LIB).filter(id => VIDEO_LIB[id][2] === 'song');
+  return vid(songs[(S.dayIndex * 7) % songs.length]);
+}
+function stepVideo(l, ctx) {
+  const v = lessonVideo(l);
+  render(topbar(ctx) + jennySays("It's video time!", '오늘 배운 것과 어울리는 영상을 봐요. 끝나면 별을 받아요!', 120) + `
+    <div class="center"><div class="today-video">${videoCard(v, 0)}</div></div>
+    <div class="nav-row"><button class="btn ghost" data-a="skip" style="font-size:20px;padding:14px 22px">건너뛰기 ➡️</button>
+      <button class="btn" data-a="v" style="font-size:24px;padding:16px 34px">▶️ 영상 보기</button></div>`, {
+    ...baseHandlers(),
+    v: () => playVideo(v, { onClose: () => { if (app.querySelector('.today-video')) ctx.next(); } }),
+    skip: () => ctx.next(),
+  });
+  say("It's video time!");
 }
 
 function stepIntro(l, ctx) {
@@ -689,7 +752,7 @@ function stepWords(words, ctx, opt = {}) {
   const show = () => {
     const x = words[i], ph = !opt.sentence && !x.img ? photoOf(x.w) : null; let real = false;
     render(topbar(ctx) + `
-      ${jennySays(opt.sentence ? 'Listen and say it!' : opt.listen ? 'Listen and look!' : 'Say it with me!', opt.listen ? '잘 듣고 그림을 봐요 (따라 하고 싶으면 해도 돼요)' : '잘 듣고 따라 말해요', 120)}
+      ${jennySays(opt.fresh ? 'New words!' : opt.sentence ? 'Listen and say it!' : opt.listen ? 'Listen and look!' : 'Say it with me!', opt.fresh ? '오늘의 새 단어예요! 잘 듣고 그림을 봐요' : opt.listen ? '잘 듣고 그림을 봐요 (따라 하고 싶으면 해도 돼요)' : '잘 듣고 따라 말해요', 120)}
       <div class="center">
         <button class="card word-card ${opt.sentence ? 'sentence-card' : ''}" data-a="say">
           <div class="pic" ${picStyle(x, 'min(24vh,210px)')}>${pic(x)}</div>
@@ -708,7 +771,7 @@ function stepWords(words, ctx, opt = {}) {
       say: () => { sfx.tap(); talk(line(x)); },
       photo: (b) => { sfx.tap(); real = !real; const el = $('.word-card .pic'); el.classList.toggle('is-photo', real); el.innerHTML = real ? `<img class="real-photo" src="${ph.img}" alt="">` : pic(x); b.textContent = real ? '🎨' : '📷'; if (real) talk("Look!", 200, x.w); },
       prev: () => { i--; show(); },
-      next: () => { stat(x.w, true); i++; if (i >= words.length) ctx.next(); else show(); },
+      next: () => { stat(x.w, true, true); if (!opt.sentence) wlSeen(x); i++; if (i >= words.length) ctx.next(); else show(); },
     });
     if (opt.sentence) talk(x.w, 700, [x.w, { rate: .85 }], 300, 'Your turn!');
     else talk(line(x), 600, x.w);
@@ -893,24 +956,80 @@ function showTraceMenu() {
   say('Pick a letter to trace!');
 }
 
+/* ---------------- 게임 레벨 (v0.19) ----------------
+   게임마다 Lv 1~6: 두 판 할 때마다 한 단계씩 올라가요 (그림·카드·라운드가 늘어나고 풍선이 빨라져요). 틀려도 레벨은 안 내려가요. */
+const GAME_INFO = {
+  find:    { ko: '그림 찾기', en: 'Find It!', emoji: '🔍', more: '그림이 더 많아져요', lv: [{ c: 3, r: 4 }, { c: 3, r: 5 }, { c: 4, r: 6 }, { c: 4, r: 7 }, { c: 6, r: 8 }, { c: 6, r: 10 }] },
+  memory:  { ko: '짝 맞추기', en: 'Memory', emoji: '🃏', more: '카드가 더 많아져요', lv: [{ p: 3 }, { p: 4 }, { p: 5 }, { p: 6 }, { p: 8 }, { p: 10 }] },
+  balloon: { ko: '풍선 터뜨리기', en: 'Balloon Pop', emoji: '🎈', more: '풍선이 더 많고 빨라져요', lv: [{ r: 2, g: 3, v: .8 }, { r: 3, g: 3, v: .95 }, { r: 3, g: 4, v: 1.1 }, { r: 4, g: 4, v: 1.25 }, { r: 4, g: 5, v: 1.4 }, { r: 5, g: 5, v: 1.6 }] },
+  feed:    { ko: '제니 밥 주기', en: 'Feed Jenny', emoji: '🥕', more: '음식이 더 많아져요', lv: [{ c: 3, r: 4 }, { c: 3, r: 5 }, { c: 4, r: 6 }, { c: 4, r: 7 }, { c: 6, r: 8 }, { c: 6, r: 10 }] },
+};
+const WINS_PER_LV = 2;
+function gameRec(g) { if (!S.games) S.games = {}; return S.games[g] || (S.games[g] = { lv: 0, wins: 0, best: 0 }); }
+const gameLv = (g) => GAME_INFO[g].lv[Math.min(gameRec(g).lv, GAME_INFO[g].lv.length - 1)];
+// 한 판 끝: 기록하고, 레벨이 오르면 축하한 뒤 done(점수)
+async function gameWon(g, score, done) {
+  const r = gameRec(g); r.wins++; r.best = Math.max(r.best || 0, score || 0);
+  let up = false;
+  if (r.wins % WINS_PER_LV === 0 && r.lv < GAME_INFO[g].lv.length - 1) { r.lv++; up = true; }
+  markAct('game'); save();
+  const nav = navTok;
+  if (up) await gameLevelUp(g, r.lv);
+  if (nav === navTok) done(score);
+}
+function gameLevelUp(g, lv) {
+  return new Promise(res => {
+    sfx.fanfare(); confetti(50);
+    overlay.innerHTML = `<div class="modal-bg"><div class="modal">${jenny(130)}<div style="font-size:60px">${GAME_INFO[g].emoji}</div><h2 class="en" style="font-size:48px;color:var(--purple)">Level ${lv + 1}!</h2><p style="font-size:24px">${GAME_INFO[g].ko} 레벨 업! ${GAME_INFO[g].more} 🎉</p></div></div>`;
+    say(`Level up! Level ${lv + 1}!`);
+    let closed = false; const close = () => { if (closed) return; closed = true; overlay.innerHTML = ''; overlay.onclick = null; res(); };
+    setTimeout(close, 3200); overlay.onclick = close;
+  });
+}
+const lvBadge = (g) => `<b class="lv-badge en">Lv ${gameRec(g).lv + 1}</b>`;
+// 게임 메뉴에서 한 판 끝: 점수·레벨 진행 + 한 번 더 / 다른 게임
+function gameEnd(g, score, again) {
+  const r = gameRec(g), max = r.lv >= GAME_INFO[g].lv.length - 1, done = r.wins % WINS_PER_LV;
+  render(topbar() + `<div class="center">${jenny(160, 'jenny-hop')}
+    <h1 class="title"><span class="en">Great job!</span>${GAME_INFO[g].ko} 끝! ⭐ ${score || 0}</h1>
+    <div class="game-lv"><b class="en">${GAME_INFO[g].emoji} Level ${r.lv + 1}</b>
+      ${max ? '<span>최고 레벨이에요! 👑</span>' : `<span class="lv-dots">${'<i class="on"></i>'.repeat(done)}${'<i></i>'.repeat(WINS_PER_LV - done)}</span><span>${WINS_PER_LV - done}판 더 하면 레벨 업!</span>`}</div>
+    <div class="nav-row"><button class="btn" data-a="again" style="font-size:24px;padding:18px 30px">🔁 한 번 더</button>
+      <button class="btn" data-a="games" style="font-size:24px;padding:18px 30px;background:var(--sky)">🎮 다른 게임</button></div></div>`,
+  { ...baseHandlers(), again: () => { sfx.tap(); again(); }, games: () => showGames() });
+  addStars(1); sfx.fanfare(); confetti(25);
+  talk('Great job!', 300, max ? 'You are a super star!' : 'Play again?');
+}
+// 단어 그림이 겹치지 않게 n개 고르기 (모자라면 전체 단어에서 채움)
+function uniqPics(list, n, avoid = []) {
+  const out = [];
+  for (const x of [...list, ...shuffle(everyWord())]) {
+    if (out.length >= n) break;
+    if (!x || !x.e || avoid.some(a => a.e === x.e || a.w === x.w) || out.some(o => o.e === x.e || o.w === x.w)) continue;
+    out.push(x);
+  }
+  return out;
+}
+
 /* ---------------- 게임 1: 그림 찾기 ---------------- */
-function findGame({ targets, pool, rounds, ctx, sentence, onDone }) {
-  let r = 0;
+function findGame({ targets, pool, rounds, ctx, sentence, onDone, choices: nc }) {
+  const L = gameLv('find');
+  nc = nc || (sentence ? 3 : L.c); rounds = rounds || L.r;
+  let r = 0, score = 0;
   const order = shuffle(pickWeighted(targets, Math.min(rounds, targets.length)));
   while (order.length < rounds) order.push(rand(targets));
-  const extras = pool.length >= 2 ? pool : allWords().filter(x => !targets.some(t => t.e === x.e));
+  const extras = [...(pool || []), ...targets];
+  const big = nc >= 6 ? 'min(9.5vh,84px)' : nc === 4 ? 'min(13vh,112px)' : 'min(15vh,130px)';
   const round = () => {
-    if (r >= rounds) { markAct('game'); return (onDone || ctx.next)(); }
+    if (r >= rounds) return gameWon('find', score, onDone || ctx.next);
     const target = order[r++];
-    const others = shuffle([...targets.filter(x => x.e !== target.e && x.w !== target.w), ...shuffle(extras).slice(0, 4)]);
-    const uniq = []; for (const o of others) if (!uniq.some(u => u.e === o.e) && o.e !== target.e) uniq.push(o);
-    const choices = shuffle([target, ...uniq.slice(0, 2)]);
+    const choices = shuffle([target, ...uniqPics(shuffle(extras), nc - 1, [target])]);
     let firstTry = true, solved = false, wrongs = 0;
     const prompt = sentence ? target.w : `Can you find ${target.w}?`;
     render((ctx ? topbar(ctx) : topbar()) + `
       ${jennySays(prompt, sentence ? target.ko : `"${target.ko}" 그림을 찾아봐요!`, 120)}
-      <div class="center"><div class="choices">${choices.map((c, i) => `<button class="card choice" data-a="pick" data-i="${i}" ${picStyle(c, 'min(15vh,130px)')}>${pic(c)}</button>`).join('')}</div>
-      <div class="hint">${r} / ${rounds}</div></div>
+      <div class="center"><div class="choices ${nc === 4 ? 'four' : nc >= 6 ? 'six' : ''}">${choices.map((c, i) => `<button class="card choice" data-a="pick" data-i="${i}" ${picStyle(c, big)}>${pic(c)}</button>`).join('')}</div>
+      <div class="hint">${r} / ${rounds} · ⭐ ${score} ${ctx ? '' : lvBadge('find')}</div></div>
       <div class="nav-row"><button class="round-btn speak" data-a="again">${ui('speaker')}</button></div>`, {
       ...baseHandlers(),
       again: () => talk(prompt),
@@ -919,7 +1038,7 @@ function findGame({ targets, pool, rounds, ctx, sentence, onDone }) {
         const c = choices[+b.dataset.i];
         if (c === target) {
           solved = true; b.classList.add('right'); sfx.ok(); stat(target.w, firstTry);
-          if (firstTry) addStars(1, b);
+          if (firstTry) { score++; addStars(1, b); }
           if (await talk(rand(['Yes!', 'Great!', 'You got it!', 'Super!']), sentence ? '' : target.w)) { await wait(400); if (b.isConnected) round(); }
         } else {
           firstTry = false; wrongs++; b.classList.remove('wrong'); void b.offsetWidth; b.classList.add('wrong'); sfx.soft();
@@ -933,15 +1052,20 @@ function findGame({ targets, pool, rounds, ctx, sentence, onDone }) {
   round();
 }
 
-/* ---------------- 게임 2: 짝 맞추기 ---------------- */
-function memoryGame(words, ctx, onDone) {
-  const uniq = []; for (const w of words) if (!uniq.some(u => u.e === w.e && !w.img)) uniq.push(w);
-  while (uniq.length < 3) { const x = rand(allWords()); if (!uniq.some(u => u.e === x.e)) uniq.push(x); }
+/* ---------------- 게임 2: 짝 맞추기 (레벨마다 카드가 늘어나요: 6 → 8 → 10 → 12 → 16 → 20장) ---------------- */
+function memoryGame(words, ctx, onDone, pairs) {
+  pairs = pairs || gameLv('memory').p;
+  if (ctx) pairs = Math.min(pairs, 6); // 수업 속에선 너무 길지 않게
+  const uniq = uniqPics(shuffle(words), pairs);
   const cards = shuffle([...uniq, ...uniq].map((x, i) => ({ x, id: i % uniq.length })));
-  let open = [], matched = 0, busy = false;
+  const n = cards.length, port = innerHeight > innerWidth;
+  const cols = port ? (n <= 6 ? 3 : n <= 12 ? 4 : 5) : (n <= 6 ? 3 : n <= 8 ? 4 : n <= 10 ? 5 : n <= 12 ? 6 : n <= 16 ? 8 : 10);
+  const rows = Math.ceil(n / cols);
+  let open = [], matched = 0, busy = false, tries = 0;
   render((ctx ? topbar(ctx) : topbar()) + `
-    ${jennySays('Find the same pictures!', '같은 그림 두 장을 찾아요', 120)}
-    <div class="center"><div class="memory ${cards.length === 6 ? 'six' : ''}">${cards.map((c, i) => `<button class="mcard" data-a="flip" data-i="${i}"><div class="inner"><div class="face back">🐰</div><div class="face front" ${picStyle(c.x, 'min(10vh,92px)')}>${pic(c.x)}</div></div></button>`).join('')}</div></div>`, {
+    ${jennySays('Find the same pictures!', `같은 그림 두 장을 찾아요 · 카드 ${n}장`, 110)}
+    <div class="center"><div class="memory" style="--cols:${cols};--rows:${rows}">${cards.map((c, i) => `<button class="mcard" data-a="flip" data-i="${i}"><div class="inner"><div class="face back">🐰</div><div class="face front" ${picStyle(c.x, `min(${Math.round(36 / rows)}vh,${Math.round(300 / cols)}px)`)}>${pic(c.x)}</div></div></button>`).join('')}</div>
+    <div class="hint" id="mscore">${ctx ? '' : lvBadge('memory')}</div></div>`, {
     ...baseHandlers(),
     flip: async (b) => {
       const i = +b.dataset.i;
@@ -949,7 +1073,7 @@ function memoryGame(words, ctx, onDone) {
       b.classList.add('flip'); sfx.flip(); say(cards[i].x.w);
       open.push(i);
       if (open.length < 2) return;
-      busy = true;
+      busy = true; tries++;
       const [a, c] = open; open = [];
       const btns = app.querySelectorAll('.mcard');
       if (cards[a].id === cards[c].id) {
@@ -958,7 +1082,7 @@ function memoryGame(words, ctx, onDone) {
         busy = false;
         if (matched === uniq.length) {
           const nav = navTok; confetti(30); await talk('You found them all!');
-          if (nav === navTok) { markAct('game'); (onDone || ctx.next)(); }
+          if (nav === navTok) gameWon('memory', matched, onDone || ctx.next);
         }
       } else {
         await wait(1100); btns[a].classList.remove('flip'); btns[c].classList.remove('flip'); busy = false;
@@ -968,98 +1092,132 @@ function memoryGame(words, ctx, onDone) {
   say('Find the same pictures!');
 }
 
-/* ---------------- 게임 3: 풍선 터뜨리기 ---------------- */
-function balloonGame(letters, ctx, onDone) {
-  const target = rand(letters);
-  const goal = 5; let got = 0;
+/* ---------------- 게임 3: 풍선 터뜨리기 (라운드마다 다른 목표, 글자 또는 그림) ---------------- */
+// items: 글자 배열(['A','B']) 또는 단어 배열([{w,e,ko}]) — 아직 알파벳을 안 배웠으면 그림 풍선
+// 풍선 그림은 눈에 보이는 물건·동물만 (인사·기분·반대말·움직임·날씨 단어는 빼기)
+let _abstract = null;
+function concrete(x) {
+  if (!_abstract) { _abstract = new Set(['me', 'yes', 'no', 'more', 'help', 'where']); ['hello', 'feelings', 'opposites', 'actions', 'weather'].forEach(k => THEMES[k].words.forEach(w => _abstract.add(w[0]))); }
+  return x && x.e && !_abstract.has(x.w) && !x.custom;
+}
+function balloonGame(items, ctx, onDone) {
+  const L = gameLv('balloon');
+  const letters = typeof items[0] === 'string';
+  const pool = letters ? [...new Set(items)] : uniqPics(items.filter(concrete).concat(shuffle(everyWord().filter(concrete))), Math.max(items.filter(concrete).length, 6));
+  const targets = []; while (targets.length < L.r) targets.push(...shuffle(pool));
+  targets.length = L.r;
   const colors = ['#ff7eb0', '#5bb8ff', '#3fcfa6', '#ff9a3c', '#a07cf5', '#ffcc33'];
-  render((ctx ? topbar(ctx) : topbar()) + `
-    ${jennySays(`Pop the letter ${target}!`, `${target} 풍선만 터뜨려요!`, 110)}
-    <div class="hint" style="text-align:center;font-size:28px" id="bcount">${'🎈'.repeat(goal)}</div>
-    <div class="balloon-field" id="field"></div>`, { ...baseHandlers() });
-  say(`Pop the letter ${target}!`);
-  const field = $('#field'); const nav = navTok; const bs = [];
-  let lastSpawn = 0, prev = performance.now();
-  const spawn = () => {
-    const isT = Math.random() < .45;
-    const L = isT ? target : rand(ALPHABET.filter(a => a.L !== target)).L;
-    const el = document.createElement('button');
-    el.className = 'balloon en'; el.textContent = Math.random() < .5 ? L : L.toLowerCase();
-    el.style.background = rand(colors);
-    const x = 10 + Math.random() * (field.clientWidth - 160);
-    el.style.left = x + 'px';
-    const b = { el, L, y: field.clientHeight + 10, v: 70 + Math.random() * 50, dead: false };
-    el.style.transform = `translateY(${b.y}px)`; el.style.top = '0';
-    el.onpointerdown = () => {
-      if (b.dead) return; b.dead = true; el.classList.add('popped'); sfx.pop();
-      setTimeout(() => el.remove(), 300);
-      if (L === target) {
-        got++; addStars(1, el); say(L + '!');
-        $('#bcount').textContent = '⭐'.repeat(got) + '🎈'.repeat(goal - got);
-        if (got >= goal) finish();
-      } else say(`That's ${L}.`);
+  const label = (t) => letters ? t : t.w;
+  let rd = 0, score = 0;
+  const round = () => {
+    if (rd >= targets.length) { confetti(40); sfx.fanfare(); return talk('Hooray! You did it!').then(ok => { if (ok) gameWon('balloon', score, onDone || ctx.next); }); }
+    const target = targets[rd++]; let got = 0;
+    const prompt = letters ? `Pop the letter ${target}!` : `Pop the ${target.w}!`;
+    const show = letters ? `<span class="en" style="font-size:1.3em">${target}${target.toLowerCase()}</span>` : `<span style="font-size:1.4em">${target.e}</span>`;
+    render((ctx ? topbar(ctx) : topbar()) + `
+      <div class="balloon-head">${jennySays(prompt, letters ? `${target} 풍선만 터뜨려요!` : `${target.ko || target.w} 풍선만 터뜨려요!`, 96)}
+        <div class="b-target">${show}</div>
+        <div class="b-score"><span class="en">Round ${rd} / ${targets.length}</span><span>⭐ <b id="bsc">${score}</b></span>${ctx ? '' : lvBadge('balloon')}</div></div>
+      <div class="hint" style="text-align:center;font-size:30px" id="bcount">${'🎈'.repeat(L.g)}</div>
+      <div class="balloon-field" id="field"></div>
+      <div class="nav-row" style="margin-top:-6px"><button class="round-btn speak" data-a="again">${ui('speaker')}</button></div>`, { ...baseHandlers(), again: () => say(prompt) });
+    say(prompt);
+    const field = $('#field'); const nav = navTok; const bs = [];
+    let lastSpawn = 0, prev = performance.now(), sinceT = 0, over = false;
+    const spawn = () => {
+      sinceT++;
+      const isT = sinceT >= 3 || Math.random() < .42; // 목표 풍선이 너무 오래 안 나오지 않게
+      if (isT) sinceT = 0;
+      const it = isT ? target : letters ? rand(ALPHABET.filter(a => a.L !== target)).L : rand(uniqPics(shuffle([...pool, ...everyWord().filter(concrete)]), 4, [target]));
+      const el = document.createElement('button');
+      el.className = 'balloon ' + (letters ? 'en' : 'pic');
+      el.textContent = letters ? (Math.random() < .5 ? it : it.toLowerCase()) : it.e;
+      el.style.background = rand(colors);
+      el.style.left = (10 + Math.random() * Math.max(10, field.clientWidth - 160)) + 'px';
+      const b = { el, it, y: field.clientHeight + 10, v: (70 + Math.random() * 50) * L.v, dead: false };
+      el.style.transform = `translateY(${b.y}px)`; el.style.top = '0';
+      el.onpointerdown = () => {
+        if (b.dead || over) return; b.dead = true; el.classList.add('popped'); sfx.pop();
+        setTimeout(() => el.remove(), 300);
+        if (it === target) {
+          got++; score++; addStars(1, el); say(label(it) + '!'); stat(letters ? it : it.w, true);
+          $('#bcount').textContent = '⭐'.repeat(got) + '🎈'.repeat(Math.max(0, L.g - got)); $('#bsc').textContent = score;
+          if (got >= L.g) finish();
+        } else say(`That's ${label(it)}.`);
+      };
+      field.appendChild(el); bs.push(b);
     };
-    field.appendChild(el); bs.push(b);
-  };
-  const finish = async () => {
-    confetti(30); sfx.fanfare();
-    if (await talk('Hooray! You did it!')) { markAct('game'); (onDone || ctx.next)(); }
-  };
-  const loop = (t) => {
-    if (nav !== navTok || got >= goal) return;
-    const dt = Math.min(.05, (t - prev) / 1000); prev = t;
-    if (t - lastSpawn > 1100) { lastSpawn = t; spawn(); }
-    for (const b of bs) if (!b.dead) { b.y -= b.v * dt; b.el.style.transform = `translateY(${b.y}px)`; if (b.y < -200) { b.dead = true; b.el.remove(); } }
+    const finish = async () => {
+      over = true; sfx.ok(); confetti(15);
+      bs.forEach(b => { if (!b.dead) b.el.classList.add('fade'); });
+      if (rd < targets.length) { if (await talk(rand(['Great!', 'Super!', 'Wonderful!']), 200, 'Next one!')) round(); }
+      else round();
+    };
+    const loop = (t) => {
+      if (nav !== navTok || over) return;
+      const dt = Math.min(.05, (t - prev) / 1000); prev = t;
+      if (t - lastSpawn > 1100 / Math.sqrt(L.v)) { lastSpawn = t; spawn(); }
+      for (const b of bs) if (!b.dead) { b.y -= b.v * dt; b.el.style.transform = `translateY(${b.y}px)`; if (b.y < -200) { b.dead = true; b.el.remove(); } }
+      requestAnimationFrame(loop);
+    };
     requestAnimationFrame(loop);
   };
-  requestAnimationFrame(loop);
+  round();
 }
 
 /* ---------------- 게임 메뉴 ---------------- */
+function gameWords() {
+  const m = new Map();
+  [...learnedWords(), ...wlWords()].forEach(x => { if (x && x.e) m.set(x.w, x); });
+  const pool = [...m.values()];
+  return pool.length >= 6 ? pool : uniqPics([...pool, ...allWords()], 9);
+}
 function showGames() {
-  const pool = learnedWords();
-  const words = pool.length >= 3 ? pool : allWords().slice(0, 9);
+  const words = gameWords();
   const learnedL = CURRICULUM.slice(0, S.dayIndex).filter(l => l.type === 'letter').map(l => l.key);
-  const letters = learnedL.length >= 2 ? learnedL.slice(-6) : ['A', 'B', 'C'];
-  const done = () => rewardScreen({ mini: true, stars: 1 });
-  render(topbar() + jennySays("Let's play a game!", '어떤 게임을 할까요?', 130) + `
+  const balloonItems = () => learnedL.length >= 3 ? learnedL.slice(-6) : pickWeighted(words, 6);
+  const play = {
+    find: () => findGame({ targets: pickWeighted(words, 6), pool: words, onDone: (sc) => gameEnd('find', sc, play.find) }),
+    memory: () => memoryGame(pickWeighted(words, 12), null, (sc) => gameEnd('memory', sc, play.memory)),
+    balloon: () => balloonGame(balloonItems(), null, (sc) => gameEnd('balloon', sc, play.balloon)),
+    feed: () => feedJenny(words, (sc) => gameEnd('feed', sc, play.feed)),
+  };
+  render(topbar() + jennySays("Let's play a game!", '어떤 게임을 할까요? 할수록 레벨이 올라가요!', 130) + `
     <div class="center"><div class="game-tiles">
-      <button class="tile" data-a="g1"><span class="emoji">🔍</span>그림 찾기<span class="en">Find It!</span></button>
-      <button class="tile" data-a="g2"><span class="emoji">🃏</span>짝 맞추기<span class="en">Memory</span></button>
-      <button class="tile" data-a="g3"><span class="emoji">🎈</span>풍선 터뜨리기<span class="en">Balloon Pop</span></button>
-      <button class="tile" data-a="g4"><span class="emoji">🥕</span>제니 밥 주기<span class="en">Feed Jenny</span></button>
+      ${Object.entries(GAME_INFO).map(([k, g]) => `<button class="tile" data-a="g" data-k="${k}">${lvBadge(k)}<span class="emoji">${g.emoji}</span>${g.ko}<span class="en">${g.en}</span></button>`).join('')}
     </div></div>`, {
     ...baseHandlers(),
-    g1: () => findGame({ targets: pickWeighted(words, 5), pool: words, rounds: 5, onDone: done }),
-    g2: () => memoryGame(pickWeighted(words, words.length >= 8 && S.dayIndex > 20 ? 4 : 3), null, done),
-    g3: () => balloonGame(letters, null, done),
-    g4: () => feedJenny(words, done),
+    g: (b) => { sfx.tap(); play[b.dataset.k](); },
   });
   say("Let's play a game!");
 }
 
 /* ---------------- 게임 4: 제니 밥 주기 ---------------- */
-function feedJenny(words, onDone) {
-  const foods = [['carrot', '🥕', '당근'], ['apple', '🍎', '사과'], ['banana', '🍌', '바나나'], ['strawberry', '🍓', '딸기'], ['cookie', '🍪', '쿠키'], ['grapes', '🍇', '포도'], ['milk', '🥛', '우유'], ['cheese', '🧀', '치즈'], ['bread', '🍞', '빵'], ['watermelon', '🍉', '수박']].map(W);
-  let r = 0; const rounds = 4;
+function feedJenny(words, onDone, ctx) {
+  const L = gameLv('feed');
+  const base = [['carrot', '🥕', '당근'], ['apple', '🍎', '사과'], ['banana', '🍌', '바나나'], ['strawberry', '🍓', '딸기'], ['cookie', '🍪', '쿠키'], ['grapes', '🍇', '포도'], ['milk', '🥛', '우유'], ['cheese', '🧀', '치즈'], ['bread', '🍞', '빵'], ['watermelon', '🍉', '수박']].map(W);
+  const more = [...THEMES.fruits.words, ...THEMES.food.words, ...WORD_UNITS.snacks.words, ...WORD_UNITS.veggies.words].map(W);
+  const foods = uniqPics(base.concat(gameRec('feed').lv >= 2 ? more : []), 99).filter(f => f.e);
+  let r = 0, score = 0;
   const round = () => {
-    if (r >= rounds) { markAct('game'); return onDone(); }
+    if (r >= L.r) return gameWon('feed', score, onDone || ctx.next);
     r++;
     const target = rand(foods);
-    const choices = shuffle([target, ...shuffle(foods.filter(f => f !== target)).slice(0, 2)]);
+    const choices = shuffle([target, ...shuffle(foods.filter(f => f !== target && f.e !== target.e)).slice(0, L.c - 1)]);
     let solved = false, first = true;
     const prompt = `I'm hungry! ${target.w[0].toUpperCase() + target.w.slice(1)}, please!`;
-    render(topbar() + `<div class="center">
-      <div class="jenny-wrap"><button data-a="jenny" id="jj">${jenny(220)}</button>
+    render((ctx ? topbar(ctx) : topbar()) + `<div class="center">
+      <div class="jenny-wrap"><button data-a="jenny" id="jj">${jenny(L.c >= 6 ? 170 : 220)}</button>
         <div class="bubble"><span class="en">${esc(prompt)}</span>${S.settings.showKorean ? `<small>배고파! ${target.ko} 주세요!</small>` : ''}</div></div>
-      <div class="choices">${choices.map((c, i) => `<button class="card choice" data-a="feed" data-i="${i}">${c.e}</button>`).join('')}</div></div>`, {
+      <div class="choices ${L.c === 4 ? 'four' : L.c >= 6 ? 'six' : ''}">${choices.map((c, i) => `<button class="card choice" data-a="feed" data-i="${i}">${c.e}</button>`).join('')}</div>
+      <div class="hint">${r} / ${L.r} · ⭐ ${score} ${ctx ? '' : lvBadge('feed')}</div></div>`, {
       ...baseHandlers(),
       jenny: () => talk(prompt),
       feed: async (b) => {
         if (solved) return;
         const c = choices[+b.dataset.i];
         if (c === target) {
-          solved = true; stat(target.w, first);
+          solved = true; stat(target.w, first); if (first) score++;
           const jr = $('#jj').getBoundingClientRect(), br = b.getBoundingClientRect();
           b.animate([{ transform: 'none' }, { transform: `translate(${jr.left + jr.width / 2 - br.left - br.width / 2}px, ${jr.top + jr.height * .65 - br.top - br.height / 2}px) scale(.2)`, opacity: 0 }], { duration: 700, fill: 'forwards', easing: 'ease-in' });
           await wait(650); tone(400, .08); tone(500, .08, 'sine', .12); tone(600, .08, 'sine', .24);
@@ -1182,20 +1340,36 @@ function wordPacks() {
   if (weakWords.length >= 3) packs.push({ id: 'weak', icon: '💪', en: 'Practice', ko: '연습이 필요한 단어', words: weakWords });
   const storyW = []; heardStories().forEach(b => storyWords(b).forEach(x => { if (!storyW.some(y => y.e === x.e)) storyW.push(x); }));
   if (storyW.length >= 3) packs.push({ id: 'story', icon: '📚', en: 'Story Words', ko: '들은 이야기 단어', words: storyW });
-  for (const [k, t] of Object.entries(THEMES)) packs.push({ id: 't:' + k, icon: t.icon, en: t.title, ko: t.ko, words: t.words.map(W) });
+  for (const k of WORD_PATH) { const t = unitOf(k); packs.push({ id: 't:' + k, icon: t.icon, en: t.title, ko: t.ko, words: t.words.map(W) }); }
   return packs;
 }
+// 단어 공부: 위에는 '단어 나라 길'(순서대로 + 복습), 아래는 자유롭게 고르는 단어 묶음
 function startMyWords() {
   const packs = wordPacks();
-  render(topbar() + jennySays("Let's learn words!", '공부하고 싶은 단어 묶음을 골라요', 120) + `
+  const st = wlStats(), fresh = wlNew(WORDS_PER_DAY), due = wlDue(6, fresh);
+  const doneToday = !!today().acts.wordpath;
+  const path = st.units.map((u, i) => `<button class="pu ${i === st.cur ? 'cur' : ''} ${u.seen >= u.n ? 'done' : ''}" data-a="unit" data-i="${i}" style="--p:${Math.round(u.seen / u.n * 100)}%">
+      <span class="pu-ic">${u.u.icon}</span><span class="pu-n">${i + 1}</span>${u.known >= u.n ? '<span class="pu-star">⭐</span>' : ''}</button>`).join('');
+  render(topbar() + jennySays("Let's learn words!", `단어 나라 길 · 배운 단어 ${st.seen} / ${st.total} · 잘 아는 단어 ${st.known}`, 110) + `
+    <div class="path-card">
+      <div class="path-units" id="pathUnits">${path}</div>
+      <button class="big-btn" data-a="today" ${!fresh.length && !due.length ? 'disabled' : ''}><span class="emoji">${doneToday ? '✅' : '📗'}</span><span>
+        <div class="t1">Today's Words · 오늘의 단어</div>
+        <div class="t2">${fresh.length ? `새 단어 ${fresh.length}개` : ''}${fresh.length && due.length ? ' + ' : ''}${due.length ? `복습 ${due.length}개` : ''}${!fresh.length && !due.length ? '오늘 할 단어를 다 했어요!' : ''}</div>
+        <div class="t1">${[...fresh, ...due].slice(0, 8).map(w => w.e).join(' ')}</div></span><span class="go">▶</span></button>
+    </div>
+    <h2 class="section-title">📦 단어 묶음 (자유롭게 골라요)</h2>
     <div class="book-grid">${packs.map((p, i) => `<button class="book pack" data-a="pack" data-i="${i}">
       <span class="cover" style="font-size:64px">${p.icon}</span><span class="bt en">${esc(p.en)}</span><span class="bk">${esc(p.ko)}</span>
       <span class="read">${p.words.slice(0, 4).map(w => w.img ? '🖼️' : w.e).join(' ')} · ${p.words.length}개</span></button>`).join('')}
       <button class="book pack" data-a="add"><span class="cover" style="font-size:64px">➕</span><span class="bt en">Add Words</span><span class="bk">부모님: 우리 단어 넣기</span></button></div>`, {
     ...baseHandlers(),
     pack: (b) => { sfx.tap(); showPack(packs[+b.dataset.i]); },
+    unit: (b) => { sfx.tap(); const u = st.units[+b.dataset.i]; showPack({ id: 't:' + u.k, icon: u.u.icon, en: u.u.title, ko: `${+b.dataset.i + 1}단원 · ${u.u.ko}`, words: u.u.words.map(W) }); },
     add: () => parentGate(showParent),
+    today: () => todayWords(fresh, due),
   });
+  const cur = $('#pathUnits .cur'); if (cur) cur.scrollIntoView({ inline: 'center', block: 'nearest' });
   say("Let's learn words!");
 }
 function showPack(p) {
@@ -1217,6 +1391,16 @@ function showPack(p) {
     memory: () => memoryGame(pickWeighted(words, Math.min(words.length >= 8 ? 4 : 3, words.length)), null, done),
     list: startMyWords,
   });
+}
+// 오늘의 단어: 새 단어 카드 → (복습 단어와 함께) 그림 찾기 → 짝 맞추기
+function todayWords(fresh, due) {
+  const all = uniqPics([...fresh, ...due], 9);
+  const steps = [];
+  if (fresh.length) steps.push(ctx => stepWords(fresh, ctx, { fresh: true }));
+  if (due.length) steps.push(ctx => stepWords(due, ctx, { listen: true }));
+  if (all.length >= 2) steps.push(ctx => findGame({ targets: all, pool: wlWords().concat(learnedWords()), rounds: Math.min(6, Math.max(3, all.length)), ctx }));
+  if (all.length >= 3) steps.push(ctx => memoryGame(all, ctx, null, Math.min(4, all.length)));
+  runSteps(steps, () => { markAct('mywords'); markAct('wordpath'); rewardScreen({ mini: true, stars: 3 }); });
 }
 // 복습: 무엇을 복습하는지 먼저 보여주고 고르기
 let reviewMode = 'mix', reviewSeed = 0;
@@ -1307,7 +1491,7 @@ function recommend(lesson) {
   return [...today.map(vid), ...shuffle(favVideos()).slice(0, 2), ...learned.map(vid)].slice(0, 6);
 }
 function videoCard(v, i) {
-  const KB = { peppa: '페파피그', bluey: '블루이', duggee: '헤이 더기', numberblocks: '넘버블럭스', alphablocks: '알파블럭스', cocomelon: '코코멜론', pinkfong: '핑크퐁', storytime: '그림책' };
+  const KB = { peppa: '페파피그', bluey: '블루이', duggee: '헤이 더기', numberblocks: '넘버블럭스', alphablocks: '알파블럭스', cocomelon: '코코멜론', pinkfong: '핑크퐁', storytime: '그림책', maple: 'Maple Leaf', dream: 'Dream English' };
   const badge = v.fav ? '<b class="vbadge">부모님 추천</b>' : KB[v.kind] ? `<b class="vbadge k-${v.kind}">${KB[v.kind]}</b>` : '';
   const len = v.len ? `<b class="vlen">${esc(v.len)}</b>` : '';
   return `<button class="video-card" data-a="v" data-i="${i}"><span class="thumb"><img src="https://i.ytimg.com/vi/${encodeURIComponent(v.yt)}/mqdefault.jpg" alt="" loading="lazy">
@@ -1328,14 +1512,14 @@ function loadYTApi() {
   return ytApi;
 }
 const ytHost = () => S.settings.ytPremium ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com';
-async function playVideo(v) {
+async function playVideo(v, opt = {}) {
   markAct(v.kind === 'peppa' ? 'story' : 'song'); stopSpeech();
   const p = document.createElement('div');
   p.className = 'player';
   p.innerHTML = `<div class="topbar"><button class="icon-btn" aria-label="닫기">${ui('arrowL', '#6B5E85', 34)}</button><div class="pill ptitle">${esc(v.t)}</div>${S.settings.ytPremium ? `<a class="btn yt-app" href="https://www.youtube.com/watch?v=${encodeURIComponent(v.yt)}" target="_blank" rel="noopener">▶ 유튜브 앱에서 보기</a>` : ''}</div>
     <div class="ad-hint">${S.settings.ytPremium ? "프리미엄 광고 없음은 유튜브에 로그인된 곳에서만 돼요. 광고가 나오면 '유튜브 앱에서 보기'를 누르세요." : "광고가 나오면 몇 초 뒤 '건너뛰기'를 누르세요. 안 넘어가면 ⬅️로 나와요."}</div><div class="frame"><div id="ytp"></div></div>`;
   let player = null, watch = null, stuckFor = 0;
-  const close = (ended) => { if (!p.isConnected) return; clearInterval(watch); p.remove(); if (ended) { sfx.ok(); say(rand(['Did you like it?', 'That was fun!', 'Yay! Great song!'])); } };
+  const close = (ended) => { if (!p.isConnected) return; clearInterval(watch); p.remove(); if (ended) { sfx.ok(); say(rand(['Did you like it?', 'That was fun!', 'Yay! Great song!'])); } if (opt.onClose) setTimeout(() => opt.onClose(ended), ended ? 1500 : 0); };
   p.querySelector('button').onclick = () => close(false);
   document.body.appendChild(p);
   await loadYTApi();
@@ -1385,6 +1569,10 @@ function showVideos(cat) {
     section('💝 부모님 추천', favs);
     section('⭐ 오늘의 영상', todays);
     for (const t of VIDEO_TABS.slice(2)) section(`${t[1]} ${t[2]}`, inTab(t).slice(0, 6));
+  } else if (videoTab === 'sss') {
+    const songs = inTab(VIDEO_TABS.find(t => t[0] === 'sss'));
+    for (const [k, ic, ko] of SONG_TOPICS) section(`${ic} ${ko}`, songs.filter(v => SONG_TOPIC_OF[v.yt] === k));
+    section('🎵 더 많은 노래', songs.filter(v => !SONG_TOPIC_OF[v.yt]));
   } else section('', inTab(tabs.find(t => t[0] === videoTab)));
   const tabHtml = `<div class="cat-tabs">${tabs.map(t => `<button class="cat-tab ${videoTab === t[0] ? 'on' : ''}" data-a="tab" data-t="${t[0]}">${t[1]} ${t[2]}${t[0] === 'all' ? '' : `<small>${inTab(t).length}</small>`}</button>`).join('')}</div>`;
   const own = `<div class="nav-row"><button class="btn" data-a="sing" style="font-size:20px;padding:14px 24px">🐰 제니랑 ABC 노래 (광고 없음)</button></div>`;
@@ -1980,6 +2168,8 @@ showBoard = trackScreen(showBoard); showParent = trackScreen(showParent);
 readBook = trackScreen(readBook, (a) => !!(a[1] && a[1].onEnd)); // 수업·듣기 시간 속 이야기는 단계로 취급
 { const home0 = showHome; showHome = function (...a) { navStack.length = 0; navBack = false; curScreen = { fn: showHome, args: [], tok: 0 }; const r = home0.apply(this, a); curScreen.tok = navTok; return r; }; }
 function onSyncChanged() { if (onHome) showHome(); }
+// v0.19: 이미 수업에서 배운 단어는 '단어 나라 길'에 본 단어로 등록(오늘 복습) — 새 단어로 다시 나오지 않게
+if (!S.wlInit) { const t = dayNum(); learnedWords().forEach(x => { wlSeen(x); if (S.wl[x.w]) S.wl[x.w].due = Math.min(S.wl[x.w].due, t); }); S.wlInit = true; saveLocalOnly(); }
 if (S.settings.localVoice) setTimeout(lvStart, 3000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lvPump(); });
 showHome();

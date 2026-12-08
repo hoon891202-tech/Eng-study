@@ -37,7 +37,7 @@ css/style.css         디자인 토큰(:root), 큰 터치 영역(최소 64px), �
 js/icons.js           자체 SVG 아이콘 icon()/ui(), 활동별 집 색 HOUSE
 js/sync.js            Firebase 가족 코드 기록 공유 (mergeState·syncNow) — 상태 필드를 추가하면 mergeState도 확인
 firestore.rules       Firestore 보안 규칙 (바꾸면 Firebase 콘솔에 다시 게시)
-js/data.js            모든 학습 콘텐츠: ALPHABET, THEMES, SENTENCES, STORIES, TALKS, VIDEO_LIB·LESSON_VIDEOS, STICKERS·STICKER_WORDS, ACTIVITIES, 커리큘럼(맨 아래)
+js/data.js            모든 학습 콘텐츠: ALPHABET, THEMES, WORD_UNITS·WORD_PATH(단어 나라 길), SENTENCES, STORIES, TALKS, VIDEO_LIB·LESSON_VIDEOS·SONG_TOPIC_OF, STICKERS·STICKER_WORDS, ACTIVITIES, 커리큘럼(맨 아래)
 js/app.js             화면(render + data-a 핸들러), TTS(say/talk), 게임, 부모님 메뉴
 sw.js                 오프라인 캐시 — 배포할 때 CACHE 버전 올리기
 ```
@@ -55,4 +55,6 @@ sw.js                 오프라인 캐시 — 배포할 때 CACHE 버전 올리�
 - 새 그림책은 `STORIES`에 넣고 `STORY_CAT_OF`에 주제를 꼭 지정한다 (커리큘럼에 안 넣어도 그림책·듣기 시간에 나옴).
 - 새 이야기를 커리큘럼에 넣을 땐 **듣기 나라 끝(기존 Day 뒤)** 에 붙여 진도가 밀리지 않게 한다.
 - 새 화면 함수는 파일 끝 `trackScreen()` 목록에 등록해야 ⬅️ 뒤로가기가 직전 화면으로 돌아온다 (수업 단계는 `ctx.prev`로 자동).
+- 오늘의 수업은 **핵심 → 새 단어 → 게임 → 영상** 순서 (`startLesson`). 게임 난이도는 `GAME_INFO`의 레벨표로.
+- 새 영어 문장을 넣으면 제니 녹음(scratchpad/kokoro: extract.js → generate.py → publish.py)을 다시 돌려야 녹음 목소리로 나온다 (없으면 기기 음성).
 - 이야기·대화는 기본 **눌러야 넘어가기**(`S.settings.autoNext`=false) — 새 화면도 이 규칙을 따른다.

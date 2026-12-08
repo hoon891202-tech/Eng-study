@@ -22,6 +22,11 @@ const CODE_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // 헷갈리는 0·O·1·I
 /* ---------- 기록 합치기 (순수 함수) ---------- */
 function syncStrip(st) { const c = { ...st }; delete c.sync; return c; }
 function maxMap(a = {}, b = {}) { const m = { ...a }; for (const [k, v] of Object.entries(b)) m[k] = Math.max(m[k] || 0, v || 0); return m; }
+function pickMap(a, b, better) {
+  const out = { ...(b || {}) };
+  for (const [k, v] of Object.entries(a || {})) out[k] = out[k] ? better(v, out[k]) : v;
+  return out;
+}
 function mergeState(a, b) {
   if (!b) return a;
   if (!a) return b;
@@ -48,6 +53,11 @@ function mergeState(a, b) {
     wordStats: words, history: hist,
     childName: st.childName, childNameEn: st.childNameEn, settings: st.settings, settingsAt: st.settingsAt || 0,
     customWords: ls.customWords || [], favVideos: ls.favVideos || [], listsAt: ls.listsAt || 0,
+    lastNewWords: prog.lastNewWords || a.lastNewWords || b.lastNewWords || null,
+    // 단어 나라 길: 단어마다 더 많이 익힌 쪽(상자 큰 쪽, 같으면 복습 날 늦은 쪽)
+    wl: pickMap(a.wl, b.wl, (x, y) => (x.b > y.b || (x.b === y.b && x.due >= y.due)) ? x : y),
+    // 게임 레벨: 게임마다 더 높은 쪽
+    games: pickMap(a.games, b.games, (x, y) => ((x.lv || 0) > (y.lv || 0) || ((x.lv || 0) === (y.lv || 0) && (x.wins || 0) >= (y.wins || 0))) ? x : y),
   };
 }
 function newFamilyCode() {

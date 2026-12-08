@@ -113,6 +113,28 @@ const THEMES = {
                words: [['big', '🐘', '커요'], ['small', '🐭', '작아요'], ['up', '⬆️', '위'], ['down', '⬇️', '아래'], ['hot', '🔥', '뜨거워요'], ['cold', '🧊', '차가워요']] },
 };
 
+/* ---------- 단어 나라 길 (체계적인 단어 공부, v0.19) ----------
+   생활에 바로 쓰는 단어부터 차례로: 하루에 새 단어 3개 + 잊을 때쯤 다시 만나기(간격 반복)
+   WORD_UNITS: 주제 단어(THEMES)에 없는 새 단원 / WORD_PATH: 배우는 순서 (THEMES 키 또는 WORD_UNITS 키) */
+const WORD_UNITS = {
+  pets:     { title: 'Pets', ko: '반려동물', icon: '🐶', words: [['dog', '🐶', '강아지'], ['cat', '🐱', '고양이'], ['rabbit', '🐰', '토끼'], ['bird', '🐦', '새'], ['hamster', '🐹', '햄스터'], ['puppy', '🐕', '강아지(아기)']] },
+  snacks:   { title: 'Snacks', ko: '간식', icon: '🍰', words: [['cake', '🍰', '케이크'], ['ice cream', '🍦', '아이스크림'], ['juice', '🧃', '주스'], ['egg', '🥚', '달걀'], ['pizza', '🍕', '피자'], ['candy', '🍬', '사탕']] },
+  veggies:  { title: 'Vegetables', ko: '채소', icon: '🥕', words: [['carrot', '🥕', '당근'], ['tomato', '🍅', '토마토'], ['potato', '🥔', '감자'], ['corn', '🌽', '옥수수'], ['broccoli', '🥦', '브로콜리'], ['cucumber', '🥒', '오이']] },
+  bath:     { title: 'Bath Time', ko: '씻어요', icon: '🛁', words: [['soap', '🧼', '비누'], ['toothbrush', '🪥', '칫솔'], ['bathtub', '🛁', '욕조'], ['bubbles', '🫧', '거품'], ['toilet', '🚽', '변기'], ['mirror', '🪞', '거울']] },
+  home:     { title: 'My House', ko: '우리 집', icon: '🏠', words: [['house', '🏠', '집'], ['door', '🚪', '문'], ['window', '🪟', '창문'], ['cup', '🥤', '컵'], ['spoon', '🥄', '숟가락'], ['clock', '🕰️', '시계']] },
+  wild:     { title: 'Zoo Animals', ko: '동물원 동물', icon: '🦁', words: [['lion', '🦁', '사자'], ['tiger', '🐯', '호랑이'], ['elephant', '🐘', '코끼리'], ['monkey', '🐵', '원숭이'], ['giraffe', '🦒', '기린'], ['bear', '🐻', '곰']] },
+  bugs:     { title: 'Little Bugs', ko: '작은 곤충', icon: '🐞', words: [['ant', '🐜', '개미'], ['bee', '🐝', '벌'], ['butterfly', '🦋', '나비'], ['ladybug', '🐞', '무당벌레'], ['spider', '🕷️', '거미'], ['snail', '🐌', '달팽이']] },
+  play:     { title: 'Playtime', ko: '놀이', icon: '🪁', words: [['slide', '🛝', '미끄럼틀'], ['kite', '🪁', '연'], ['balloon', '🎈', '풍선'], ['drum', '🥁', '북'], ['puzzle', '🧩', '퍼즐'], ['robot', '🤖', '로봇']] },
+  places:   { title: 'Places', ko: '장소', icon: '🏫', words: [['park', '🏞️', '공원'], ['school', '🏫', '학교'], ['store', '🏪', '가게'], ['hospital', '🏥', '병원'], ['beach', '🏖️', '바닷가'], ['library', '🏛️', '도서관']] },
+  people:   { title: 'Helpers', ko: '도와주는 사람들', icon: '🧑‍🏫', words: [['teacher', '🧑‍🏫', '선생님'], ['doctor', '🧑‍⚕️', '의사'], ['police officer', '👮', '경찰관'], ['firefighter', '🧑‍🚒', '소방관'], ['farmer', '🧑‍🌾', '농부'], ['friend', '🧑‍🤝‍🧑', '친구']] },
+  school:   { title: 'Drawing Time', ko: '그리고 만들기', icon: '🖍️', words: [['pencil', '✏️', '연필'], ['crayon', '🖍️', '크레용'], ['scissors', '✂️', '가위'], ['paper', '📄', '종이'], ['bag', '🎒', '가방'], ['paint', '🎨', '물감']] },
+  christmas:{ title: 'Christmas', ko: '크리스마스', icon: '🎄', words: [['Christmas tree', '🎄', '크리스마스트리'], ['Santa', '🎅', '산타'], ['present', '🎁', '선물'], ['snowman', '⛄', '눈사람'], ['bell', '🔔', '종'], ['reindeer', '🦌', '순록']] },
+};
+const WORD_PATH = ['hello', 'family', 'body', 'food', 'fruits', 'pets', 'animals', 'colors', 'toys', 'clothes', 'actions', 'feelings', 'snacks', 'veggies',
+  'numbers', 'vehicles', 'weather', 'bath', 'home', 'christmas', 'nature', 'wild', 'sea', 'bugs', 'shapes', 'play', 'places', 'people', 'school', 'opposites'];
+const WORDS_PER_DAY = 3;   // 하루 새 단어 (만 3세: 3개면 충분, 복습이 더 중요)
+const WORD_BOX_DAYS = [0, 1, 2, 4, 7, 14];  // 상자 0~5: 맞히면 다음 상자로, 다음에 다시 만날 날까지 며칠
+
 /* ---------- 3. 간단한 문장 ---------- */
 const SENTENCES = {
   like:  { title: 'I like ___', ko: '나는 ___ 좋아해', icon: '💖', song: 'Do you like broccoli ice cream song',
@@ -283,6 +305,75 @@ const VIDEO_LIB = {
   "rXEzx6XFa-A": ["Little Red Riding Hood", "그림책 읽어주기", "storytime", "5:06"],
   "rBq-dvJNS4Q": ["Little Red Hen", "그림책 읽어주기", "storytime", "7:15"],
   "MXMMING5_h4": ["Read With Caitie!", "그림책 읽어주기", "storytime", "4:12"],
+  // v0.19 슈퍼심플 주제별 노래 + 비슷한 영어 교육 채널 (Maple Leaf Learning, Dream English Kids) — 2026-12-08 oEmbed로 채널 확인
+  "KgCjQBIZ-BM": ["First We Wash Our Hands", "하루 일과 노래", "song", "2:35"],
+  "AsZwvuUmHGU": ["Put On Your Boots", "하루 일과 노래", "song", "3:08"],
+  "1b4gSs0KhIU": ["Clean Up", "하루 일과 노래", "song", "1:36"],
+  "ZUi1YJVChpg": ["Hello, Reindeer", "크리스마스·겨울 노래", "song", "1:17"],
+  "AKnUdOnsMWs": ["My Classroom", "하루 일과 노래", "song", "3:09"],
+  "PraN5ZoSjiY": ["Bye Bye Goodbye", "하루 일과 노래", "song", "2:01"],
+  "_RQFMyof650": ["Sitting On The Potty", "하루 일과 노래", "song", "2:04"],
+  "32ysrBC6B6k": ["Hello!", "하루 일과 노래", "song", "1:24"],
+  "zXEq-QO3xTg": ["The Animals On The Farm", "동물 노래", "song", "3:24"],
+  "xbSSm_p782c": ["Walking In The Forest", "동물 노래", "song", "4:12"],
+  "WYYJ7yaL9WU": ["Five Little Elves", "크리스마스·겨울 노래", "song", "2:36"],
+  "OwRmivbNgQk": ["Let's Go To The Zoo", "동물 노래", "song", "4:00"],
+  "bne3Ix_tJL8": ["The Eensy Weensy Spider", "동물 노래", "song", "2:24"],
+  "mVURQSMiYUE": ["Six Little Ducks", "동물 노래", "song", "2:03"],
+  "TtX8yVEF0-w": ["Five Little Speckled Frogs", "동물 노래", "song", "3:03"],
+  "aMTIm-D1l54": ["Red Yellow Green Blue", "색·모양 노래", "song", "2:00"],
+  "wceMsYSyNUQ": ["The Rainbow Song 🌈", "색·모양 노래", "song", "2:40"],
+  "AlB6ZNqykXU": ["I Like To Draw", "색·모양 노래", "song", "2:31"],
+  "ZZiTNJ6QleA": ["My Yellow Car", "색·모양 노래", "song", "2:59"],
+  "Aq4UAss33qA": ["Count And Move", "숫자 세기 노래", "song", "1:32"],
+  "eBVqcTEC3zQ": ["One Little Finger", "숫자 세기 노래", "song", "2:25"],
+  "TdDypyS_5zE": ["Ten In The Bed", "숫자 세기 노래", "song", "2:52"],
+  "tIxk5NeiTck": ["Let's Count To 100", "숫자 세기 노래", "song", "3:47"],
+  "EqEfTWx9n3c": ["Each Snowflake Is Special", "크리스마스·겨울 노래", "song", "2:33"],
+  "ddDN30evKPc": ["Do You Like Spaghetti Yogurt?", "음식 노래", "song", "2:32"],
+  "13mftBvRmvM": ["Do You Like Lasagna Milkshakes?", "음식 노래", "song", "2:42"],
+  "_djvsC6ekTY": ["Five Spotted Dogs", "숫자 세기 노래", "song", "2:22"],
+  "DDjOLRNby20": ["Fruit Is Yummy", "음식 노래", "song", "2:45"],
+  "ALcL3MuU4xQ": ["Make A Circle", "몸으로 움직이는 노래", "song", "1:16"],
+  "JV-D_K4drsA": ["The Pinocchio", "몸으로 움직이는 노래", "song", "3:25"],
+  "VsgpUHUYuJI": ["Move!", "몸으로 움직이는 노래", "song", "3:23"],
+  "x8b4f5fhYuw": ["Can You Make A Happy Face?", "마음·친구 노래", "song", "2:01"],
+  "M6LoRZsHMSs": ["If You’re Happy And You Know It", "마음·친구 노래", "song", "1:38"],
+  "hlzvrEfyL2Y": ["Mr. Golden Sun ☀️", "날씨·자연 노래", "song", "2:31"],
+  "C_Sc5ZjdfFI": ["The Seasons Song", "날씨·자연 노래", "song", "2:59"],
+  "Sa_zH0RXfvk": ["Why Do Leaves Change Color?", "날씨·자연 노래", "song", "2:51"],
+  "SNeI2PMcRdA": ["Twinkle Twinkle Little Star", "날씨·자연 노래", "song", "1:48"],
+  "6916kVhbEZw": ["Skidamarink A Dink A Dink", "마음·친구 노래", "song", "2:26"],
+  "AT8qLCmseuE": ["This Is The Way We Make Friends", "마음·친구 노래", "song", "2:02"],
+  "hNkvV4PR-q0": ["We Wish You A Merry Christmas", "크리스마스·겨울 노래", "song", "2:01"],
+  "4YBGRGBj7_w": ["Jingle Bells", "크리스마스·겨울 노래", "song", "2:36"],
+  "qDL2HBPy9uQ": ["Hello Reindeer, Goodbye Snowman", "크리스마스·겨울 노래", "song", "1:43"],
+  "s2rgaLmyiFU": ["Up On The Housetop", "크리스마스·겨울 노래", "song", "1:47"],
+  "dflOyBPPuu0": ["We're Going To The Reindeer Games", "크리스마스·겨울 노래", "song", "2:26"],
+  "F0Fe576R7C4": ["Let's Make A Snowman", "크리스마스·겨울 노래", "song", "2:03"],
+  "1jX8XyYvtWs": ["Rock-A-Bye Little One", "잘 자 노래", "song", "2:39"],
+  "FSZ9Wy0o4ww": ["Five Little Chicks", "잘 자 노래", "song", "3:36"],
+  "chxQb4YRC2U": ["Are You Sleeping, Baby Bear?", "잘 자 노래", "song", "2:04"],
+  "f_raDpgx_3M": ["Hush Little Baby", "잘 자 노래", "song", "2:24"],
+  "BdrZWu2dZ4c": ["Driving In My Car", "탈것 노래", "song", "2:25"],
+  "7otAJa3jui8": ["Row Row Row Your Boat", "잘 자 노래", "song", "2:02"],
+  "VNRNAloCb5Y": ["10 Little Airplanes", "탈것 노래", "song", "2:07"],
+  "teMU8dHLqSI": ["How Are You Today?", "쉬운 영어 노래·카드", "maple", "0:54"],
+  "p1C_bG1wwvA": ["What do you see? - Simple Skits", "쉬운 영어 노래·카드", "maple", "1:07"],
+  "pHmsE1mnhgg": ["Let's Shake Hands", "쉬운 영어 노래·카드", "maple", "1:46"],
+  "UssT9E-WCDU": ["Fruit", "쉬운 영어 노래·카드", "maple", "1:58"],
+  "wCfWmlnJl-A": ["The Animal Song", "쉬운 영어 노래·카드", "maple", "2:02"],
+  "I8GeA3anPdo": ["How's the Weather Song", "쉬운 영어 노래·카드", "maple", "1:44"],
+  "Q3x4ns95WiE": ["Can You Jump?", "쉬운 영어 노래·카드", "maple", "1:35"],
+  "4gobjCDvbB4": ["Learn Adjectives", "쉬운 영어 노래·카드", "maple", "2:09"],
+  "dNP5BzrBiOg": ["Feelings", "쉬운 영어 노래·카드", "maple", "1:25"],
+  "TARreOtrWUg": ["Classroom Vocabulary: Rock Star Kids What's This?", "쉬운 영어 노래·카드", "dream", "2:03"],
+  "YyFLBTTAbSE": ["What Color Is it? Song", "쉬운 영어 노래·카드", "dream", "5:14"],
+  "CiXA4NzECQg": ["What Do You See? Song Wild Animals", "쉬운 영어 노래·카드", "dream", "1:33"],
+  "QQZ03_v3K6Y": ["Yummy Fruit Song", "쉬운 영어 노래·카드", "dream", "2:18"],
+  "lssaE0cq-Bg": ["Walking, Walking Animal Song", "쉬운 영어 노래·카드", "dream", "1:20"],
+  "aGzqYp8SLvc": ["Head, Shoulders, Arms and Feet", "쉬운 영어 노래·카드", "dream", "4:50"],
+  "U9Q7Y3t4m3g": ["Good Morning Song For Children", "쉬운 영어 노래·카드", "dream", "1:59"],
 };
 // 수업(이야기·주제 key, 문장은 's:key')별 추천 영상 — 첫 번째가 대표
 const LESSON_VIDEOS = {
@@ -346,9 +437,12 @@ const LESSON_VIDEOS = {
 };
 // 알파벳 글자별 영상 (Super Simple ABCs, 40초 내외)
 const LETTER_VIDEOS = {"A": "1AvJKo3eKpo", "B": "7T4dxIBwhPw", "C": "zQcKZLbxyoM", "D": "uI6LdhKC_KI", "E": "oRALBpC5UG8", "F": "8JMV2oNpuwA", "G": "vT18wNZXJi0", "H": "_O6anjFsZQc", "I": "M68g4c-9lQs", "J": "kAxDtnn8kyk", "K": "lX-pdXrQjqM", "L": "KHQUt50eQdY", "M": "D5rCOsO2pHI", "N": "sWSt8aBlVxM", "O": "pxWk5VtiqvI", "P": "Rnsq_AHu7YU", "Q": "dta5oBzoqfY", "R": "u64v_ycFB0A", "S": "B4NTG0TdnqE", "T": "2ooB0vHSqbk", "U": "-GiqaZX-CN0", "V": "zRI3rA_Q7Io", "W": "G6iO5IIDXbE", "X": "HOBCIogFR30", "Y": "bF6pl8f2knw", "Z": "Lgd8RXRPUCg"};
+// 슈퍼심플 노래 주제 (슈퍼심플 탭에서 주제별로 묶어 보여줌)
+const SONG_TOPICS = [['daily', '🌅', '인사·하루 일과'], ['animals', '🐾', '동물'], ['colors', '🎨', '색·모양'], ['numbers', '🔢', '숫자 세기'], ['food', '🍎', '음식'], ['move', '💃', '몸·움직임'], ['nature', '🌦️', '날씨·자연'], ['feelings', '💖', '마음·친구'], ['xmas', '🎄', '크리스마스·겨울'], ['bedtime', '🌙', '잘 자요'], ['vehicles', '🚌', '탈것']];
+const SONG_TOPIC_OF = {"KgCjQBIZ-BM": "daily", "AsZwvuUmHGU": "daily", "1b4gSs0KhIU": "daily", "ZUi1YJVChpg": "xmas", "AKnUdOnsMWs": "daily", "PraN5ZoSjiY": "daily", "_RQFMyof650": "daily", "32ysrBC6B6k": "daily", "zXEq-QO3xTg": "animals", "xbSSm_p782c": "animals", "WYYJ7yaL9WU": "xmas", "OwRmivbNgQk": "animals", "bne3Ix_tJL8": "animals", "mVURQSMiYUE": "animals", "TtX8yVEF0-w": "animals", "aMTIm-D1l54": "colors", "wceMsYSyNUQ": "colors", "AlB6ZNqykXU": "colors", "ZZiTNJ6QleA": "colors", "Aq4UAss33qA": "numbers", "eBVqcTEC3zQ": "numbers", "TdDypyS_5zE": "numbers", "tIxk5NeiTck": "numbers", "EqEfTWx9n3c": "xmas", "ddDN30evKPc": "food", "13mftBvRmvM": "food", "_djvsC6ekTY": "numbers", "DDjOLRNby20": "food", "ALcL3MuU4xQ": "move", "JV-D_K4drsA": "move", "VsgpUHUYuJI": "move", "x8b4f5fhYuw": "feelings", "M6LoRZsHMSs": "feelings", "hlzvrEfyL2Y": "nature", "C_Sc5ZjdfFI": "nature", "Sa_zH0RXfvk": "nature", "SNeI2PMcRdA": "nature", "6916kVhbEZw": "feelings", "AT8qLCmseuE": "feelings", "hNkvV4PR-q0": "xmas", "4YBGRGBj7_w": "xmas", "qDL2HBPy9uQ": "xmas", "s2rgaLmyiFU": "xmas", "dflOyBPPuu0": "xmas", "F0Fe576R7C4": "xmas", "1jX8XyYvtWs": "bedtime", "FSZ9Wy0o4ww": "bedtime", "chxQb4YRC2U": "bedtime", "f_raDpgx_3M": "bedtime", "BdrZWu2dZ4c": "vehicles", "7otAJa3jui8": "bedtime", "VNRNAloCb5Y": "vehicles", "fN1Cyr0ZK9M": "daily", "tVlcKp3bWH8": "daily", "K53J44ioDxI": "daily", "4XLQpRI_wOQ": "daily", "wCio_xVlgQ0": "daily", "-jBfb33_KHU": "daily", "HVYXHMY7wvo": "daily", "PIWYVP6hBEM": "daily", "SFE0mMWbA-Y": "daily", "0W0zEJ9uR2U": "daily", "_6HzoUcx3eo": "animals", "pZw9veQ76fo": "animals", "ZhODBFQ2-bQ": "animals", "GoSq-yZcJ-4": "animals", "9mmF8zOlh_g": "animals", "jYAWf8Y91hA": "colors", "zxIpA5nF_LY": "colors", "6PyYx255Qcg": "colors", "TJhfl5vdxp4": "colors", "pTLtcno5_cY": "numbers", "xNw1SSz18Gg": "numbers", "frN3nvhIHUk": "food", "OzKY5YHnOTg": "food", "r5WLXZspD1M": "food", "DW92lXc10cQ": "food", "efMHLkyb7ho": "food", "jdg50KzCR9w": "food", "nrrA9j51tQ0": "move", "WX8HmogNyCY": "move", "RNUZBHlRH4Y": "move", "nddRGDEKxA0": "move", "UxyN-HgosQ8": "move", "nTVVz_wdG0g": "move", "LFrKYjrIDs8": "nature", "rD6FRDd9Hew": "nature", "Nktg1Wjs4l4": "nature", "sK8T8gbYIfA": "nature", "l4WNrvVjiTw": "feelings", "VvJJeqVo3vk": "feelings", "yDua9ms9_eg": "feelings", "c-v-7JRisLA": "feelings", "tbbKjDjMDok": "xmas", "FczqntFwb6k": "xmas", "yCjJyiqpAuU": "bedtime", "OKbpLQp509Y": "bedtime", "GzrjwOQpAl0": "vehicles"};
 // 영상 화면 탭: [id, 아이콘, 이름, 포함하는 종류]
 const VIDEO_TABS = [
-  ['all', '📺', '전체', null], ['fav', '💝', '부모님 추천', ['fav']], ['song', '🎵', '동요', ['song', 'cocomelon', 'pinkfong']],
+  ['all', '📺', '전체', null], ['fav', '💝', '부모님 추천', ['fav']], ['sss', '⭐', '슈퍼심플', ['song']], ['esl', '🗣️', '쉬운 영어', ['maple', 'dream']], ['song', '🎵', '동요', ['cocomelon', 'pinkfong']],
   ['peppa', '🐷', '페파피그', ['peppa']], ['bluey', '🐶', '블루이', ['bluey']], ['duggee', '🐻', '헤이 더기', ['duggee']],
   ['numbers', '🔢', '숫자', ['numberblocks']], ['letters', '🔤', '글자', ['abc', 'alphablocks']], ['storytime', '📖', '그림책', ['storytime']],
 ];
