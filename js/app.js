@@ -9,6 +9,18 @@ const overlay = $('#overlay');
 const DAYS_KO = ['일', '월', '화', '수', '목', '금', '토'];
 
 /* ---------------- 저장소 ---------------- */
+// 예전 data.js와 새 app.js가 섞이면(업데이트 중 캐시) 저장본을 지우고 한 번만 새로고침
+const APP_DATA_VERSION = 20;
+if (typeof DATA_VERSION === 'undefined' || DATA_VERSION !== APP_DATA_VERSION) {
+  try {
+    if (!sessionStorage.getItem('jenny-fix-reload')) {
+      sessionStorage.setItem('jenny-fix-reload', '1');
+      (window.caches ? caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('jenny-english-')).map(k => caches.delete(k)))) : Promise.resolve())
+        .finally(() => location.reload());
+      throw new Error('stale data.js — reloading');
+    }
+  } catch (e) { if (/stale/.test(e.message)) throw e; }
+}
 const KEY = 'jenny-english-v1';
 function defaultState() {
   const schedule = {};
@@ -2158,7 +2170,12 @@ function toast(msg) {
 }
 
 /* ---------------- 시작 ---------------- */
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // 새 버전이 설치되면(컨트롤러 교체) 한 번 새로고침해서 새 코드로 통일
+  const hadCtl = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl && !reloaded && onHome) { reloaded = true; location.reload(); } });
+}
 // 뒤로가기용 화면 등록 (홈에 오면 기록 초기화)
 showLibrary = trackScreen(showLibrary); showListening = trackScreen(showListening); showTalkMenu = trackScreen(showTalkMenu);
 showGames = trackScreen(showGames); startMyWords = trackScreen(startMyWords); showPack = trackScreen(showPack);
